@@ -1,0 +1,87 @@
+package com.financeiro.service;
+
+import com.financeiro.dto.TransactionRequest;
+import com.financeiro.dto.TransactionResponse;
+import com.financeiro.exception.BusinessException;
+import com.financeiro.exception.ResourceNotFoundException;
+import com.financeiro.model.Category;
+import com.financeiro.model.Transaction;
+import com.financeiro.model.User;
+import com.financeiro.repository.TransactionRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class TransactionService {
+
+    private final TransactionRepository transactionRepository;
+    private final CategoryService categoryService;
+
+    public TransactionResponse criar(TransactionRequest request, User user) {
+        Category category = categoryService.buscarPorIdEUsuario(request.categoryId(), user);
+
+        if (category.getTipo() != request.tipo()) {
+            throw new BusinessException("O tipo da transacao deve ser igual ao tipo da categoria");
+        }
+
+        Transaction transaction = Transaction.builder()
+                .descricao(request.descricao())
+                .valor(request.valor())
+                .tipo(request.tipo())
+                .data(request.data())
+                .category(category)
+                .user(user)
+                .build();
+
+        return TransactionResponse.from(transactionRepository.save(transaction));
+    }
+
+    public Page<TransactionResponse> listar(User user, Pageable pageable) {
+        return transactionRepository.findByUserIdOrderByDataDesc(user.getId(), pageable)
+                .map(TransactionResponse::from);
+    }
+
+    public List<Transaction> listarPorPeriodo(User user, LocalDate inicio, LocalDate fim) {
+        return transactionRepository.findByPeriodo(user.getId(), inicio, fim);
+    }
+
+    public TransactionResponse atualizar(Long id, TransactionRequest request, User user) {
+        Transaction transaction = buscarPorIdEUsuario(id, user);
+        Category category = categoryService.buscarPorIdEUsuario(request.categoryId(), user);
+
+        if (category.getTipo() != request.tipo()) {
+            throw new BusinessException("O tipo da transacao deve ser igual ao tipo da categoria");
+        }
+
+        transaction.setDescricao(request.descricao());
+        transaction.setValor(request.valor());
+        transaction.setTipo(request.tipo());
+        transaction.setData(request.data());
+        transaction.setCategory(category);
+
+        return TransactionResponse.from(transactionRepository.save(transaction));
+    }
+
+    public void deletar(Long id, User user) {
+        if (!transactionRepository.existsByIdAndUserId(id, user.getId())) {
+            throw new ResourceNotFoundException("Transacao nao encontrada");
+        }
+        transactionRepository.deleteById(id);
+    }
+
+    private Transaction buscarPorIdEUsuario(Long id, User user) {
+        Transaction transaction = transactionRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Transacao nao encontrada"));
+
+        if (!transaction.getUser().getId().equals(user.getId())) {
+            throw new BusinessException("Transacao nao pertence ao usuario logado");
+        }
+        return transaction;
+    }
+}
